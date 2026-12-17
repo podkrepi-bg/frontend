@@ -246,7 +246,10 @@ export function DonationFlowForm() {
 
             paymentDataRef.current?.updateElementData({
               sum: Number((values.finalAmount || 100) / 100),
-              description: `IRISPAY ${campaign.title} - Donation`,
+              // Must start with "IRISPAY": the API's bank import skips those
+              // transactions, otherwise the campaign code would be matched
+              // and the donation counted twice.
+              description: `IRISPAY: Podkrepibg Donation for campaign ${campaign.paymentReference}`,
               currency: iris.currency,
               toIban: process.env.NEXT_PUBLIC_PLATFORM_IBAN as string,
               merchant: 'PodkrepiBG',
