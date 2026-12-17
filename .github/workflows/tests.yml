@@ -1,26 +1,56 @@
 name: Tests
 
+# Reusable test suite. Called from:
+#   - check-pr.yml (pull_request): internal PRs get the full suite; fork and
+#     Dependabot PRs get no secrets, so secret-dependent steps are skipped.
+#   - check-pr-external.yml (workflow_run): re-runs the full suite for fork and
+#     Dependabot PRs after a maintainer adds the `run tests` label.
+
 on:
   workflow_call:
+    inputs:
+      ref:
+        description: 'Commit to test. Defaults to the triggering commit.'
+        type: string
+        required: false
+      build-images:
+        description: 'Build (and scan) the frontend and maintenance Docker images.'
+        type: boolean
+        default: true
+      run-playwright:
+        description: 'Run Playwright (needs STRIPE_SECRET_KEY).'
+        type: boolean
+        default: true
+      untrusted:
+        description: 'Code under test is from a fork/Dependabot: never save caches.'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
 
 jobs:
   build-frontend:
     name: Build and scan frontend container image
+    if: inputs.build-images
     uses: ./.github/workflows/build-frontend-docker.yml
     with:
       environment: test
-      ref: ${{ github.event.pull_request.head.sha }}
+      ref: ${{ inputs.ref }}
     secrets: inherit
 
   build-maintenance:
     name: Build and scan maintenance container image
+    if: inputs.build-images
     runs-on: ubuntu-latest
+    env:
+      MONDOO_CONFIG_BASE64: ${{ secrets.MONDOO_SECRET }}
 
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          allow-unsafe-pr-checkout: true
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
 
       - name: Build
         uses: docker/build-push-action@v7
@@ -30,45 +60,48 @@ jobs:
           tags: ghcr.io/podkrepi-bg/maintenance:pr
 
       - name: Scan with Mondoo
+        if: env.MONDOO_CONFIG_BASE64 != ''
         uses: mondoohq/actions/docker-image@main
-        env:
-          MONDOO_CONFIG_BASE64: ${{ secrets.MONDOO_SECRET }}
         with:
           image: ghcr.io/podkrepi-bg/maintenance:pr
 
   scan-manifests:
-   name: Scan k8s manifests
-   runs-on: ubuntu-latest
-   steps:
-     - uses: actions/checkout@v7
-       with:
-         ref: ${{ github.event.pull_request.head.sha }}
-         allow-unsafe-pr-checkout: true
+    name: Scan k8s manifests
+    runs-on: ubuntu-latest
+    env:
+      MONDOO_CONFIG_BASE64: ${{ secrets.MONDOO_SECRET }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
 
-     - name: Install kustomize
-       uses: imranismail/setup-kustomize@v3
+      - name: Install kustomize
+        uses: imranismail/setup-kustomize@v3
 
-     - name: Build development manifests
-       run: kustomize build manifests/overlays/development > dev-manifests.yaml
+      - name: Build development manifests
+        run: kustomize build manifests/overlays/development > dev-manifests.yaml
 
-     - name: Scan development manifests with Mondoo
-       uses: mondoohq/actions/k8s-manifest@main
-       env:
-         MONDOO_CONFIG_BASE64: ${{ secrets.MONDOO_SECRET }}
-       with:
-         path: dev-manifests.yaml
+      - name: Scan development manifests with Mondoo
+        if: env.MONDOO_CONFIG_BASE64 != ''
+        uses: mondoohq/actions/k8s-manifest@main
+        with:
+          path: dev-manifests.yaml
 
-     - name: Build production manifests
-       run: kustomize build manifests/overlays/production > prod-manifests.yaml
+      - name: Build production manifests
+        run: kustomize build manifests/overlays/production > prod-manifests.yaml
 
-     - name: Scan production manifests with Mondoo
-       uses: mondoohq/actions/k8s-manifest@main
-       env:
-         MONDOO_CONFIG_BASE64: ${{ secrets.MONDOO_SECRET }}
-       with:
-         path: prod-manifests.yaml
+      - name: Scan production manifests with Mondoo
+        if: env.MONDOO_CONFIG_BASE64 != ''
+        uses: mondoohq/actions/k8s-manifest@main
+        with:
+          path: prod-manifests.yaml
 
   run-playwright:
     name: Run Playwright
+    if: inputs.run-playwright
     uses: ./.github/workflows/playwright.yml
+    with:
+      ref: ${{ inputs.ref }}
+      untrusted: ${{ inputs.untrusted }}
     secrets: inherit

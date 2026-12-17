@@ -1,0 +1,24 @@
+name: Request external tests
+
+# Trigger only: fires when a label is added to a PR so that
+# check-pr-external.yml (workflow_run, trusted, with secrets) can react.
+#
+# This runs on `pull_request`, so for fork PRs it has no secrets and a
+# read-only token, and its definition may come from the PR itself. It is
+# therefore NOT trusted: check-pr-external.yml re-checks the label through the
+# API and consumes it before running anything.
+
+on:
+  pull_request:
+    types: [labeled]
+    branches: [master]
+
+permissions: {}
+
+jobs:
+  request:
+    name: Request external tests
+    if: github.event.label.name == 'run tests'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "External tests requested for PR #${{ github.event.pull_request.number }}"
