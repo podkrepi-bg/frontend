@@ -55,6 +55,9 @@ jobs:
       - name: Build
         uses: docker/build-push-action@v7
         with:
+          # Build the checked-out `ref`; without `context` the action fetches
+          # github.sha itself, which is master when called from workflow_run.
+          context: .
           push: false
           file: Dockerfile.maintenance
           tags: ghcr.io/podkrepi-bg/maintenance:pr
