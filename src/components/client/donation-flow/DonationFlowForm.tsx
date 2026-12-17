@@ -126,7 +126,7 @@ export function DonationFlowForm() {
   const router = useRouter()
   const updateSetupIntentMutation = useUpdateSetupIntent()
   const cancelSetupIntentMutation = useCancelSetupIntent()
-  const { startSession, createSession } = usePaymentSession()
+  const { createPaymentSession } = usePaymentSession()
   const paymentMethodSectionRef = React.useRef<HTMLDivElement>(null)
   const authenticationSectionRef = React.useRef<HTMLDivElement>(null)
   const paymentDataRef = useRef<PaymentDataElementHandle>(null)
@@ -147,10 +147,6 @@ export function DonationFlowForm() {
       formikRef.current?.setFieldValue('authentication', null)
     },
   })
-
-  useEffect(() => {
-    startSession()
-  }, [])
 
   useEffect(() => {
     if (session?.user) {
@@ -224,7 +220,7 @@ export function DonationFlowForm() {
             cancelSetupIntentMutation.mutate({ id: setupIntent.id })
             const name = values?.billingName?.split(' ') as string[]
 
-            const sessionData = await createSession({
+            const sessionData = await createPaymentSession({
               campaignId: campaign.id,
               email: values.billingEmail as string,
               name: name[0] as string,
@@ -250,7 +246,10 @@ export function DonationFlowForm() {
 
             paymentDataRef.current?.updateElementData({
               sum: Number((values.finalAmount || 100) / 100),
-              description: `IRISPAY ${campaign.title} - Donation`,
+              // Must start with "IRISPAY": the API's bank import skips those
+              // transactions, otherwise the campaign code would be matched
+              // and the donation counted twice.
+              description: `IRISPAY: Podkrepibg Donation for campaign ${campaign.paymentReference}`,
               currency: iris.currency,
               toIban: process.env.NEXT_PUBLIC_PLATFORM_IBAN as string,
               merchant: 'PodkrepiBG',

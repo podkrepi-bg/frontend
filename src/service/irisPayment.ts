@@ -30,7 +30,7 @@ export type IrisCreateCustomerDto = {
   errorUrl?: string
 }
 
-export function useStartPaymentSession() {
+export function useIssuePaymentToken() {
   const { data: session } = useSession()
   return useMutation({
     mutationFn: async () => {
@@ -43,7 +43,7 @@ export function useStartPaymentSession() {
   })
 }
 
-export function useCreatePaymentSession() {
+export function useCreateIrisCheckout() {
   const { data: session } = useSession()
   return useMutation({
     mutationFn: async (data: IrisCreateCustomerDto) => {
