@@ -28,6 +28,9 @@ jobs:
           path: './frontend'
           ref: ${{ inputs.ref || github.sha }}
           persist-credentials: false
+          # Fork code is only checked out in the trusted workflow_run context
+          # after a maintainer added the `run tests` label (check-pr-external.yml).
+          allow-unsafe-pr-checkout: ${{ inputs.untrusted }}
 
       - name: Checkout
         uses: actions/checkout@v7

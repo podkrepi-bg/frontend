@@ -26,6 +26,11 @@ on:
         description: "Git ref to checkout"
         required: false
         type: string
+      untrusted:
+        description: "Code under test is from a fork/Dependabot PR (external tests)"
+        required: false
+        type: boolean
+        default: false
     secrets:
       SENTRY_DSN:
         required: false
@@ -46,6 +51,9 @@ jobs:
         with:
           ref: ${{ inputs.ref || github.sha }}
           persist-credentials: false
+          # Fork code is only checked out in the trusted workflow_run context
+          # after a maintainer added the `run tests` label (check-pr-external.yml).
+          allow-unsafe-pr-checkout: ${{ inputs.untrusted }}
 
       - name: Login to GitHub Packages Docker Registry
         if: ${{ inputs.push }}
