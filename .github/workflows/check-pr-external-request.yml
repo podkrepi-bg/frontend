@@ -21,4 +21,8 @@ jobs:
     if: github.event.label.name == 'run tests'
     runs-on: ubuntu-latest
     steps:
-      - run: echo "External tests requested for PR #${{ github.event.pull_request.number }}"
+      - name: Log request
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          echo "External tests requested for PR #$PR_NUMBER"
