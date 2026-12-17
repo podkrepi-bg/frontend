@@ -1,0 +1,139 @@
+name: Check PR (external)
+
+# Full Tests suite (Mondoo scans + Docker images + Playwright) for fork and
+# Dependabot PRs, gated on a maintainer adding the `run tests` label.
+#
+# GitHub blocks `pull_request_target` on public repos by default, and
+# `pull_request` gives fork/Dependabot PRs no secrets. So:
+#   - Check PR (pull_request) runs what it can without secrets.
+#   - When Check PR completes for such a PR, this workflow marks
+#     `Tests (external)` as pending and asks for the label.
+#   - When a maintainer adds `run tests`, check-pr-external-request.yml fires
+#     and this workflow consumes the label (removes it) and runs the full suite
+#     with secrets on that commit. A new push needs the label added again.
+#
+# This file always runs from master, so PRs cannot change it.
+#
+# SECURITY: this executes PR code with repository secrets.
+#   - Review the diff (especially .github/, e2e/, package.json, Dockerfiles)
+#     before adding the label.
+#   - The label is consumed atomically (DELETE succeeds only once), and the PR
+#     head must still be the labeled commit.
+#   - Known gap: the trigger workflow runs from the PR's own copy, so a fork
+#     could make it also fire on push. If they push in the seconds between the
+#     label being added and this workflow consuming it, their new commit could
+#     run instead. The old pull_request_target + label flow had the same gap.
+
+on:
+  workflow_run:
+    workflows: [Check PR, Request external tests]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  authorize:
+    name: Check `run tests` label
+    if: github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      pull-requests: write
+      statuses: write
+    outputs:
+      run: ${{ steps.consume.outputs.run }}
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      SHA: ${{ github.event.workflow_run.head_sha }}
+      TRIGGER: ${{ github.event.workflow_run.name }}
+    steps:
+      - name: Find the external PR for this commit
+        id: pr
+        run: |
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" --paginate \
+            --jq '.[] | select(.head.sha == $ENV.SHA)
+                      | select(.head.repo.full_name != $ENV.GITHUB_REPOSITORY
+                               or .user.login == "dependabot[bot]")
+                      | .number' | head -n 1)
+          if [ -z "$pr" ]; then
+            echo "No open fork/Dependabot PR has head $SHA (internal PR, or head moved); nothing to do"
+          fi
+          echo "number=$pr" >> "$GITHUB_OUTPUT"
+
+      - name: Ask for the label
+        if: steps.pr.outputs.number != '' && env.TRIGGER == 'Check PR'
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" \
+            -f state=pending -f context='Tests (external)' \
+            -f description="Waiting for a maintainer to add the 'run tests' label"
+
+      - name: Comment that tests are waiting
+        if: steps.pr.outputs.number != '' && env.TRIGGER == 'Check PR'
+        uses: mshick/add-pr-comment@v3
+        with:
+          issue: ${{ steps.pr.outputs.number }}
+          message: |
+            ❌ Not all tests have run for this PR. A maintainer needs to add the `run tests` label to trigger them.
+
+      - name: Consume the label
+        id: consume
+        if: steps.pr.outputs.number != '' && env.TRIGGER == 'Request external tests'
+        env:
+          PR: ${{ steps.pr.outputs.number }}
+        run: |
+          # DELETE succeeds only if the label is still there, so only one run
+          # can claim a given label.
+          if gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$PR/labels/run%20tests" > /dev/null; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "'run tests' label not present on #$PR (already used or never added); nothing to do"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Mark tests as running
+        if: steps.consume.outputs.run == 'true'
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" \
+            -f state=pending -f context='Tests (external)' \
+            -f description='Running with secrets' -f target_url="$RUN_URL"
+
+      - name: Comment that tests will run
+        if: steps.consume.outputs.run == 'true'
+        uses: mshick/add-pr-comment@v3
+        with:
+          issue: ${{ steps.pr.outputs.number }}
+          message: |
+            ✅ Tests will run for this PR. Once they succeed it can be merged.
+
+  tests:
+    name: Tests
+    needs: authorize
+    if: needs.authorize.outputs.run == 'true'
+    uses: ./.github/workflows/tests.yml
+    with:
+      ref: ${{ github.event.workflow_run.head_sha }}
+      untrusted: true
+    secrets: inherit
+
+  report:
+    name: Report status to PR
+    needs: [authorize, tests]
+    if: always() && needs.authorize.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      statuses: write
+    steps:
+      - name: Set final commit status
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          RESULT: ${{ needs.tests.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ "$RESULT" = "success" ]; then state=success; else state=failure; fi
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" \
+            -f state="$state" -f context='Tests (external)' \
+            -f description="Tests: $RESULT" -f target_url="$RUN_URL"

@@ -32,17 +32,20 @@ on:
       SENTRY_AUTH_TOKEN:
         required: false
       MONDOO_SECRET:
-        required: true
+        # Not available to fork/Dependabot PRs under `pull_request`; the scan is skipped then.
+        required: false
 
 jobs:
   build:
     name: Build (${{ inputs.environment }})
     runs-on: ubuntu-latest
+    env:
+      MONDOO_CONFIG_BASE64: ${{ secrets.MONDOO_SECRET }}
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref || github.sha }}
-          allow-unsafe-pr-checkout: true
+          persist-credentials: false
 
       - name: Login to GitHub Packages Docker Registry
         if: ${{ inputs.push }}
@@ -73,8 +76,7 @@ jobs:
           tags: ${{ inputs.image_tag }}
 
       - name: Scan with Mondoo
+        if: env.MONDOO_CONFIG_BASE64 != ''
         uses: mondoohq/actions/docker-image@main
-        env:
-          MONDOO_CONFIG_BASE64: ${{ secrets.MONDOO_SECRET }}
         with:
           image: ${{ inputs.image_tag }}
