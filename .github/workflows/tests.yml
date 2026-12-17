@@ -37,6 +37,7 @@ jobs:
     with:
       environment: test
       ref: ${{ inputs.ref }}
+      untrusted: ${{ inputs.untrusted }}
     secrets: inherit
 
   build-maintenance:
@@ -51,6 +52,9 @@ jobs:
         with:
           ref: ${{ inputs.ref || github.sha }}
           persist-credentials: false
+          # Fork code is only checked out in the trusted workflow_run context
+          # after a maintainer added the `run tests` label (check-pr-external.yml).
+          allow-unsafe-pr-checkout: ${{ inputs.untrusted }}
 
       - name: Build
         uses: docker/build-push-action@v7
@@ -78,6 +82,9 @@ jobs:
         with:
           ref: ${{ inputs.ref || github.sha }}
           persist-credentials: false
+          # Fork code is only checked out in the trusted workflow_run context
+          # after a maintainer added the `run tests` label (check-pr-external.yml).
+          allow-unsafe-pr-checkout: ${{ inputs.untrusted }}
 
       - name: Install kustomize
         uses: imranismail/setup-kustomize@v3
