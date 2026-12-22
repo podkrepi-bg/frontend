@@ -248,8 +248,8 @@ export function DonationFlowForm() {
               sum: Number((values.finalAmount || 100) / 100),
               // Must start with "IRISPAY": the API's bank import skips those
               // transactions, otherwise the campaign code would be matched
-              // and the donation counted twice.
-              description: `IRISPAY: Podkrepibg Donation for campaign ${campaign.paymentReference}`,
+              // and the donation counted twice. IRIS limits this field to 35 chars.
+              description: `IRISPAY: Donation ${campaign.paymentReference}`.slice(0, 35),
               currency: iris.currency,
               toIban: process.env.NEXT_PUBLIC_PLATFORM_IBAN as string,
               merchant: 'PodkrepiBG',
