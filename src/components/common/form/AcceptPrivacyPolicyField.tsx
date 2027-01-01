@@ -14,7 +14,7 @@ export type AcceptGDPRFieldProps = Omit<CheckboxFieldProps, 'label'> & {
 
 export default function AcceptPrivacyPolicyField({
   name,
-  showFieldError = true,
+  showFieldError,
   disabled,
   ...rest
 }: AcceptGDPRFieldProps) {
